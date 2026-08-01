@@ -50,6 +50,14 @@ AUTH_BOOTSTRAP_PASSWORD='Starter@123' \
 
 第一次创建账号后，后续启动不再需要传入 bootstrap 变量。停止容器可执行 `docker compose down`，数据卷默认保留。
 
+初始账号只会在 `sys_user_account` 没有任何账号时创建，并遵循以下规则：
+
+- `AUTH_BOOTSTRAP_USERNAME`：2～50 个字符。
+- `AUTH_BOOTSTRAP_PASSWORD`：至少 8 个字符、UTF-8 编码后不超过 72 字节，并且至少包含小写字母、大写字母、数字、特殊字符中的三类。
+- `AUTH_BOOTSTRAP_DISPLAY_NAME`：可选，默认值为 `Administrator`，最长 100 个字符。
+
+用户名和密码必须同时提供；数据库中已经存在账号时，bootstrap 配置会被忽略。
+
 ### 方式二：使用已有本机或远程服务
 
 不运行 Compose，直接通过环境变量覆盖连接信息：
@@ -184,6 +192,27 @@ curl -X DELETE 'http://localhost:18763/api/v1/users/1' \
 - `dev`：默认环境，默认值与 `compose.yaml` 对齐，也可通过环境变量连接已有 MySQL/Redis。
 - `prod`：生产基线，没有默认数据库或 Redis 凭据，Knife4j 默认关闭，要求显式 CORS，支持优雅停机和可调 Hikari 连接池。
 
+常用环境变量：
+
+| 环境变量 | `dev` 默认值 | `prod` 要求 | 用途 |
+| --- | --- | --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `dev` | 设置为 `prod` | 选择运行环境 |
+| `SERVER_PORT` | `18763` | 可选 | 应用监听端口 |
+| `DB_URL` | Compose 对应的本机 MySQL | 必填 | JDBC 连接地址 |
+| `DB_USERNAME` / `DB_PASSWORD` | `starter` / `starter` | 必填 | MySQL 账号和密码 |
+| `REDIS_HOST` / `REDIS_PORT` | `127.0.0.1` / `16379` | 必填 | Redis 地址和端口 |
+| `REDIS_PASSWORD` | `starter-redis` | 必填 | Redis 密码 |
+| `AUTH_BOOTSTRAP_USERNAME` / `AUTH_BOOTSTRAP_PASSWORD` | 空 | 首次建号时按需提供 | 初始化第一个登录账号 |
+| `AUTH_BOOTSTRAP_DISPLAY_NAME` | `Administrator` | 可选 | 初始账号显示名称 |
+| `AUTH_TOKEN_TTL_DAYS` | `30` | 可选 | Token 有效期和滑动续期天数 |
+| `AUTH_MAX_FAILED_ATTEMPTS` | `5` | 可选 | 登录失败锁定阈值 |
+| `AUTH_FAILURE_WINDOW_MINUTES` | `5` | 可选 | 失败次数统计窗口 |
+| `AUTH_LOCK_MINUTES` | `30` | 可选 | 账号临时锁定时间 |
+| `APP_CORS_ALLOWED_ORIGINS` | 本机 Vite 常用地址 | 必填 | 允许跨域访问的前端 Origin |
+| `KNIFE4J_ENABLE` / `SWAGGER_ENABLE` | 配置文件中开启 | 默认关闭，可按需显式开启 | 控制生产环境接口文档暴露 |
+
+Hikari 连接池、Redis 连接池和优雅停机的高级参数见 `application-dev.properties`、`application-prod.properties`，通常无需在开始业务开发时调整。
+
 生产启动示例：
 
 ```bash
@@ -221,6 +250,22 @@ src/main/java/com/example/restapistarter
 - Controller：HTTP 协议、参数校验和统一响应。
 
 通用失败通过 `BaseException` 抛出，由 `GlobalExceptionHandler` 转成 `Response`。示例业务错误码留在示例模块内，不污染公共错误枚举。
+
+## 基于脚手架创建业务项目
+
+克隆仓库后，建议先完成以下一次性调整，再开始编写业务：
+
+1. 修改 `pom.xml` 中的 `groupId`、`artifactId`、`name` 和版本号。
+2. 将根包名 `com.example.restapistarter` 替换为项目自己的包名，并同步调整 Mapper 扫描路径。
+3. 修改 `spring.application.name`；端口有冲突时通过 `SERVER_PORT` 调整。
+4. 确定业务数据库名和表结构，按实际环境配置 MySQL、Redis，并替换 `rest-api-starter:*` Redis Key 前缀。
+5. 配置生产环境 CORS、数据库和 Redis 凭据，真实配置只放在环境变量或部署平台密钥中。
+6. 不需要示例时删除 `example/user` 包和 `demo_user` 表；`auth`、`common`、`config`、`exception`、`web` 是可复用基础能力。
+7. 按 `example/user` 的分层新增第一个业务模块，并运行测试和构建命令确认改名完整。
+
+## 开发约定
+
+自动化代理和贡献者修改本项目之前，应阅读 [AGENTS.md](AGENTS.md)。该文件约定了技术基线、分层方式、鉴权与分页边界、测试要求以及默认不引入的能力。
 
 ## 测试与构建
 
